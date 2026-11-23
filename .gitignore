@@ -1,3 +1,7 @@
 catkin_ws/build
 catkin_ws/devel
 .vscode
+ros2_ws/build
+ros2_ws/install
+ros2_ws/log
+Game/catkin_ws/src

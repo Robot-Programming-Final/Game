@@ -1,5 +1,4 @@
-# RP_Nekrasov_HervellaVaquero_Press_25
-Practice assignment for Robot Programming (Part I & Part II).
+# Final Assignment: ROS1 + ROS2 Game
 
 ## Project Overview
 This project is a ROS1 + ROS2 modular game. The player controls a character to dodge falling blocks. The system is split into multiple nodes that communicate via topics, services, and parameters.

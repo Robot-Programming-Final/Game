@@ -1,92 +1,133 @@
 # Final Assignment: ROS1 + ROS2 Game
 
 ## Project Overview
-This project is a ROS1 + ROS2 modular game. The player controls a character to dodge falling blocks. The system is split into multiple nodes that communicate via topics, services, and parameters.
+This project is a ROS1 + ROS2 modular game where the player controls a character to dodge falling blocks. The system is split into independent nodes communicating via ROS topics, custom messages, services, parameters, and the `ros1_bridge`.
 
 ## System Architecture
-ROS1 Nodes:
 
-info_user_node: Collects player info (name, username, age) and publishes to /user_information (custom msg game_user_msg).
+### ROS1 Nodes (`game_pr` + `custom_msgs`)
+- **`info_user_node`**: Interactively collects player information (`name`, `username`, `age`) in a dedicated terminal window and publishes it to `/user_information` (`custom_msgs/game_user_msg`).
+- **`game_node`**: Main Pygame game loop divided into three phases (`welcome`, `game`, `final`). Subscribes to `/user_information` and `/keyboard_control`, publishes the final score to `/result_information` (`std_msgs/Int64`), exposes the `/user_score` and `/difficulty` services, and manages the game parameters.
+- **`control_node`**: Opens a lightweight **ROS Control Node** Pygame window that reads real hardware arrow-key states (continuous hold and diagonal movement with zero OS key-repeat delay) and publishes `UP`, `DOWN`, `LEFT`, and `RIGHT` (`std_msgs/String`) to `/keyboard_control`.
+- **`result_game_node`**: Subscribes to `/user_information` and `/result_information`, calls the `/user_score` service client, and logs the final result.
+- **`launch_in_terminal.py`**: Cross-platform `roslaunch` helper script that opens interactive nodes (`info_user_node`) in their own terminal window on both Linux (`xterm`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `x-terminal-emulator`) and macOS (`Terminal.app`).
 
-game_node: Main game logic. Subscribes to /keyboard_control and /user_information. Publishes final score to /result_information. Offers services /user_score and /difficulty.
+### ROS2 Node (`robot_info2`)
+- **`robot_info2_node`**: Listens to `/keyboard_control` (`std_msgs/String`) bridged from ROS1 through `ros1_bridge`.
 
-control_node: Listens to keyboard and publishes movement commands (UP, DOWN, LEFT, RIGHT) to /keyboard_control.
+### Communication Summary
+| Topic / Service | Kind | Type | Producer / Server | Consumer / Client |
+| :--- | :--- | :--- | :--- | :--- |
+| `/user_information` | Topic | `custom_msgs/game_user_msg` | `info_user_node` | `game_node`, `result_game_node` |
+| `/keyboard_control` | Topic | `std_msgs/String` | `control_node` | `game_node`, `robot_info2_node` (via `ros1_bridge`) |
+| `/result_information` | Topic | `std_msgs/Int64` | `game_node` | `result_game_node` |
+| `/user_score` | Service | `custom_msgs/GetUserScore` | `game_node` | `result_game_node` |
+| `/difficulty` | Service | `custom_msgs/SetGameDifficulty` | `game_node` | CLI / service client |
 
-result_game_node: Subscribes to /user_information and /result_information. Calls the /user_score service to display the final result.
+---
 
-ROS2 Node:
+## Setup and Installation
 
-robot_info2_node: Listens to /keyboard_control via the ros1_bridge.
-
-## Setup and Installation (macOS with Conda)
-Activate your ROS Noetic environment:
-conda activate ~/ros_noetic
-
-Install Pygame:
+### Dependencies
+Install Pygame (required by `game_node` and `control_node`):
+```bash
 python3 -m pip install pygame
+```
 
-## Building the ROS1 Workspace
-Navigate to catkin_ws and build:
-cd ~/Game/catkin_ws
+On macOS (with Conda / RoboStack):
+```bash
+conda activate ~/ros_noetic
+python3 -m pip install pygame
+```
+
+On Linux, ensure a terminal emulator such as `xterm` (or `gnome-terminal`) is available so `info_user_node` opens cleanly in its own window when launched with `roslaunch`.
+
+---
+
+## Building the Workspaces
+
+### ROS1 Workspace (`catkin_ws`)
+```bash
+cd catkin_ws
 catkin_make
 source devel/setup.bash
-
-(Note for macOS users: If you encounter SDK errors during catkin_make, use this command instead:)
+```
+*(macOS note: if you encounter SDK errors during `catkin_make`, run:)*
+```bash
 catkin_make -DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+```
+
+### ROS2 Workspace (`ros2_ws`)
+```bash
+cd ros2_ws
+colcon build
+source install/setup.bash
+```
+
+---
 
 ## Running the Game (ROS1)
-There are two ways to run the game.
 
-## Option 1: Using the Launcher (Recommended)
-This starts all ROS1 nodes at once.
+### Option 1: Using the Launcher (Recommended)
+Starts `roscore` and all four ROS1 nodes at once:
+```bash
+source catkin_ws/devel/setup.bash
 roslaunch game_pr robot_info.launch
-(Note: When prompted for name/age in the terminal, the text might not be visible due to control_node capturing the input stream. Just type the data and press Enter.)
+```
+- **`info_user_node`** opens automatically in its own interactive terminal window (Linux or macOS) for entering your full name, username, and age without interfering with other node logs or keyboard capture.
+- **`control_node`** opens a **ROS Control Node** window — click/focus it and hold or tap the arrow keys (`UP`, `DOWN`, `LEFT`, `RIGHT`) to move smoothly in the game. Press `Q` or `Esc` to close the controller.
 
-## Option 2: Manual Launch (Debugging)
-Open multiple terminals and run each node separately (remember to run source devel/setup.bash in each terminal):
-
+### Option 2: Manual Launch (Debugging)
+Open separate terminals (run `source catkin_ws/devel/setup.bash` in each):
+```bash
 roscore
-
 rosrun game_pr game_node.py
-
 rosrun game_pr result_game_node.py
+rosrun game_pr info_user_node.py
+rosrun game_pr control_node.py
+```
 
-rosrun game_pr info_user_node.py (Enter data)
-
-rosrun game_pr control_node.py (Use arrow keys to move)
+---
 
 ## Part II: Services and Parameters
-Services (Game Node):
 
-/user_score: Returns the player's score.
+### Services (`game_node`)
+- **`/user_score`** (`custom_msgs/GetUserScore`): Returns the player's score for a given `username`.
+  ```bash
+  rosservice call /user_score "username: 'player1'"
+  ```
+- **`/difficulty`** (`custom_msgs/SetGameDifficulty`): Changes game difficulty (`easy`, `medium`, or `hard`).
+  ```bash
+  rosservice call /difficulty "change_difficulty: 'hard'"
+  ```
 
-/difficulty: Changes the game difficulty (easy, medium, hard).
+### Parameters (`game_node`)
+- `~user_name` (`string`): Stores the player's name (default: `'Player'`).
+- `~change_player_color` (`int64`): Player color (`1` = Red, `2` = Purple, `3` = Blue).
+- `~screen_param` (`string`): Tracks the current game phase (`phase1`, `phase2`, `phase3`).
 
-Parameters (Game Node):
+---
 
-user_name: Stores the player's name.
+## Part II: ROS2 Bridge, Listener & Rosbag
 
-change_player_color: Changes player color (1=Red, 2=Purple, 3=Blue).
+Requires a Linux environment with both ROS1 and ROS2 installed.
 
-screen_param: Shows the current game phase.
+1. **Run `ros1_bridge`** (with both ROS1 and ROS2 sourced):
+   ```bash
+   ros2 run ros1_bridge dynamic_bridge --bridge-all-topics
+   ```
+2. **Run the ROS2 listener node** (with ROS2 + `ros2_ws/install/setup.bash` sourced):
+   ```bash
+   ros2 run robot_info2 robot_info2_node
+   ```
+3. **Record the ROS2 rosbag** of `/keyboard_control` (with ROS2 sourced):
+   ```bash
+   ros2 bag record /keyboard_control -o robot_info2.bag
+   ```
 
-## Part II: ROS2 Bridge
-To bridge ROS1 and ROS2 (requires a Linux machine with ROS1 Noetic and ROS2 Humble installed):
-
-Source ROS1 and ROS2 environments.
-
-Run the bridge:
-ros2 run ros1_bridge dynamic_bridge --bridge-all-topics
-
-Run the ROS2 node:
-ros2 run robot_info2 robot_info2_node
-
-Record the rosbag:
-ros2 bag record /keyboard_control -o robot_info2
+---
 
 ## Authors
-Danila Nekrasov
-
-Candela Hervella Vaquero
-
-Gustav Press
+- Danila Nekrasov
+- Candela Hervella Vaquero
+- Gustav Press

@@ -5,7 +5,7 @@
         <param name="screen_param" value="phase1" />
     </node>
 
-    <node pkg="game_pr" type="info_user_node.py" name="info_user_node" output="screen" />
+    <node pkg="game_pr" type="info_user_node.py" name="info_user_node" output="screen" launch-prefix="$(find game_pr)/scripts/launch_in_terminal.py" />
 
     <node pkg="game_pr" type="control_node.py" name="control_node" output="screen" />
 

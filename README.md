@@ -92,11 +92,16 @@ rosrun game_pr control_node.py
 ## Part II: Services and Parameters
 
 ### Services (`game_node`)
+Before calling services from a new terminal, make sure ROS1 and the workspace are sourced:
+```bash
+source catkin_ws/devel/setup.bash
+```
+
 - **`/user_score`** (`custom_msgs/GetUserScore`): Returns the player's score for a given `username`.
   ```bash
   rosservice call /user_score "username: 'player1'"
   ```
-- **`/difficulty`** (`custom_msgs/SetGameDifficulty`): Changes game difficulty (`easy`, `medium`, or `hard`).
+- **`/difficulty`** (`custom_msgs/SetGameDifficulty`): Changes game difficulty (`easy`, `medium`, or `hard`). Only succeeds (`success: True`) during `phase1` (Welcome screen); returns `success: False` during `phase2` or `phase3`.
   ```bash
   rosservice call /difficulty "change_difficulty: 'hard'"
   ```

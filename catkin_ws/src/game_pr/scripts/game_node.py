@@ -12,6 +12,7 @@ Responsibilities:
 """
 
 import random
+import threading
 import pygame
 import rospy
 from custom_msgs.msg import game_user_msg
@@ -57,7 +58,9 @@ class GameNode:
         self.user_info_received = False
 
         # --- Control Command State ---
-        self.pending_command = None
+        self.command_lock = threading.Lock()
+        self.pending_commands = set()
+        self.last_logged_command = None
 
         # --- Pygame Initialization & Settings ---
         pygame.init()
@@ -88,7 +91,7 @@ class GameNode:
         self.player_size = 50
         self.player_x = self.width // 2
         self.player_y = self.height - self.player_size - 10
-        self.player_speed = 25
+        self.player_speed = 6
         self.difficulty = "medium"
 
         # --- Enemy Object State ---
@@ -134,8 +137,11 @@ class GameNode:
 
     def control_callback(self, msg):
         command = msg.data.strip().upper()
-        self.pending_command = command
-        rospy.loginfo("Received movement command: %s", command)
+        with self.command_lock:
+            self.pending_commands.add(command)
+        if command != self.last_logged_command:
+            rospy.loginfo("Received movement command: %s", command)
+            self.last_logged_command = command
 
     # --- Rendering Helper Methods ---
 
@@ -198,9 +204,11 @@ class GameNode:
     def welcome(self):
         
         rospy.loginfo("Phase 1 - Welcome.")
-        rospy.set_param('~screen_param', 'phase1')
+        self.screen_param = "phase1"
+        rospy.set_param('~screen_param', self.screen_param)
         welcome_done = False
-        self.pending_command = None
+        with self.command_lock:
+            self.pending_commands.clear()
 
         while self.running and not rospy.is_shutdown() and not welcome_done:
             self.draw_background()
@@ -242,8 +250,11 @@ class GameNode:
                 elif event.type == pygame.KEYDOWN and self.user_info_received:
                     welcome_done = True
 
-            if self.user_info_received and self.pending_command is not None:
-                self.pending_command = None
+            with self.command_lock:
+                has_command = bool(self.pending_commands)
+                self.pending_commands.clear()
+
+            if self.user_info_received and has_command:
                 welcome_done = True
 
             self.clock.tick(60)
@@ -251,9 +262,11 @@ class GameNode:
     def game(self):
 
         rospy.loginfo("Phase 2 - Game.")
-        rospy.set_param('~screen_param', 'phase2')
+        self.screen_param = "phase2"
+        rospy.set_param('~screen_param', self.screen_param)
         self.game_over = False
-        self.pending_command = None
+        with self.command_lock:
+            self.pending_commands.clear()
 
         while self.running and not rospy.is_shutdown() and not self.game_over:
             for event in pygame.event.get():
@@ -261,9 +274,15 @@ class GameNode:
                     self.running = False
 
             # Process movement commands from CONTROL_NODE
-            if self.pending_command is not None:
-                self.apply_movement(self.pending_command)
-                self.pending_command = None
+            with self.command_lock:
+                commands = list(self.pending_commands)
+                self.pending_commands.clear()
+
+            if commands:
+                for cmd in commands:
+                    self.apply_movement(cmd)
+            else:
+                self.last_logged_command = None
 
             # Enemy movement
             self.enemy_y += self.enemy_speed
@@ -301,7 +320,8 @@ class GameNode:
     def final(self):
         
         rospy.loginfo("Phase 3 - Final.")
-        rospy.set_param('~screen_param', 'phase3')
+        self.screen_param = "phase3"
+        rospy.set_param('~screen_param', self.screen_param)
         self.final_score = int(self.score)
 
         score_msg = Int64()
@@ -352,7 +372,14 @@ class GameNode:
 
     def handle_set_difficulty(self, req):
         rospy.loginfo("Service /difficulty called with: %s", req.change_difficulty)
-        difficulty = req.change_difficulty.lower()
+        if self.screen_param != "phase1":
+            rospy.logwarn(
+                "Difficulty can only be changed during 'phase1' (current phase: '%s').",
+                self.screen_param,
+            )
+            return SetGameDifficultyResponse(False)
+
+        difficulty = req.change_difficulty.strip().lower()
 
         if difficulty == "easy":
             self.enemy_speed = 3.0
@@ -367,6 +394,7 @@ class GameNode:
             self.difficulty = "hard"
             return SetGameDifficultyResponse(True)
         else:
+            rospy.logwarn("Invalid difficulty '%s'. Expected 'easy', 'medium', or 'hard'.", req.change_difficulty)
             return SetGameDifficultyResponse(False)
 
     def run(self):

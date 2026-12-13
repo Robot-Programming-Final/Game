@@ -3,16 +3,12 @@
 CONTROL_NODE (control_node)
 
 Responsibilities:
-1. Detect the user's arrow-key actions from the keyboard.
+1. Detect the user's arrow-key actions from the keyboard (true key-down / key-held state).
 2. Publish the corresponding movement command ('UP', 'DOWN', 'LEFT', 'RIGHT')
    to GAME_NODE through '/keyboard_control' using 'std_msgs/String'.
 """
 
-import os
-import select
-import sys
-import termios
-import tty
+import pygame
 import rospy
 from std_msgs.msg import String
 
@@ -29,74 +25,122 @@ class ControlNode:
             tcp_nodelay=True,
         )
 
-        self.key_bindings = {
-            "\x1b[A": "UP",
-            "\x1b[B": "DOWN",
-            "\x1b[C": "RIGHT",
-            "\x1b[D": "LEFT",
-            "\x1bOA": "UP",
-            "\x1bOB": "DOWN",
-            "\x1bOC": "RIGHT",
-            "\x1bOD": "LEFT",
+        self.key_bindings = (
+            (pygame.K_UP, "UP"),
+            (pygame.K_DOWN, "DOWN"),
+            (pygame.K_LEFT, "LEFT"),
+            (pygame.K_RIGHT, "RIGHT"),
+        )
+
+        # Pygame controller window for real hardware key-state detection
+        # (avoids OS terminal key-repeat initial delay on both Linux and macOS)
+        pygame.init()
+        self.width = 360
+        self.height = 240
+        self.screen = pygame.display.set_mode((self.width, self.height))
+        pygame.display.set_caption("ROS Control Node")
+        self.clock = pygame.time.Clock()
+        self.font = pygame.font.Font(None, 28)
+        self.small_font = pygame.font.Font(None, 22)
+
+        self.bg_color = (24, 24, 48)
+        self.key_idle_color = (55, 55, 95)
+        self.key_active_color = (100, 220, 220)
+        self.border_color = (140, 140, 200)
+        self.text_color = (255, 255, 255)
+        self.active_text_color = (20, 20, 40)
+
+        self.button_rects = {
+            "UP": pygame.Rect(145, 45, 70, 50),
+            "LEFT": pygame.Rect(65, 105, 70, 50),
+            "DOWN": pygame.Rect(145, 105, 70, 50),
+            "RIGHT": pygame.Rect(225, 105, 70, 50),
         }
 
-        self.stdin_fd = sys.stdin.fileno() if sys.stdin.isatty() else None
-        self.terminal_settings = None
-        if self.stdin_fd is not None:
-            self.terminal_settings = termios.tcgetattr(self.stdin_fd)
+        self.running = True
+        self.previous_commands = set()
 
         rospy.loginfo("control_node initialized.")
-
-    def _get_key(self):
-        if self.stdin_fd is None:
-            rospy.sleep(0.1)
-            return ""
-
-        rlist, _, _ = select.select([self.stdin_fd], [], [], 0.02)
-        if rlist:
-            # Use unbuffered os.read on the file descriptor so all 3 bytes
-            # of an arrow-key escape sequence ('\x1b[A') are read immediately
-            return os.read(self.stdin_fd, 3).decode("latin1", errors="ignore")
-        return ""
 
     def publish_command(self, command):
         msg = String()
         msg.data = command
         self.control_pub.publish(msg)
-        rospy.loginfo("Published movement command: %s", command)
+
+    def draw_ui(self, active_commands):
+        self.screen.fill(self.bg_color)
+
+        header = self.small_font.render(
+            "Focus this window & use Arrow Keys", True, self.text_color
+        )
+        self.screen.blit(header, (self.width // 2 - header.get_width() // 2, 14))
+
+        for label, rect in self.button_rects.items():
+            is_active = label in active_commands
+            fill = self.key_active_color if is_active else self.key_idle_color
+            fg = self.active_text_color if is_active else self.text_color
+            pygame.draw.rect(self.screen, fill, rect, border_radius=8)
+            pygame.draw.rect(self.screen, self.border_color, rect, 2, border_radius=8)
+            text_surf = self.font.render(label, True, fg)
+            self.screen.blit(
+                text_surf,
+                (
+                    rect.centerx - text_surf.get_width() // 2,
+                    rect.centery - text_surf.get_height() // 2,
+                ),
+            )
+
+        footer = self.small_font.render(
+            "Press Q or Esc to quit", True, (180, 180, 210)
+        )
+        self.screen.blit(
+            footer, (self.width // 2 - footer.get_width() // 2, self.height - 32)
+        )
+        pygame.display.flip()
 
     def run(self):
-        if self.stdin_fd is None:
-            rospy.logwarn(
-                "Standard input is not a TTY. Run control_node in an interactive terminal."
-            )
-            return
-
         rospy.loginfo(
-            "Use arrow keys (UP, DOWN, LEFT, RIGHT) to control the player. Press 'q' or Ctrl+C to quit."
+            "Focus the 'ROS Control Node' window and use arrow keys (UP, DOWN, LEFT, RIGHT). Press 'q' or Esc to quit."
         )
+        self.draw_ui(set())
 
-        # Enter cbreak mode once for the entire loop (instant keypress delivery,
-        # no per-frame tcsetattr delay, and normal newline formatting for logs)
-        tty.setcbreak(self.stdin_fd)
         try:
-            while not rospy.is_shutdown():
-                key = self._get_key()
-                if not key:
-                    continue
-                if key in self.key_bindings:
-                    command = self.key_bindings[key]
-                    self.publish_command(command)
-                elif key in ("\x03", "q", "Q"):
-                    rospy.loginfo("Exiting control_node.")
+            while self.running and not rospy.is_shutdown():
+                active_commands = set()
+
+                for event in pygame.event.get():
+                    if event.type == pygame.QUIT:
+                        self.running = False
+                    elif event.type == pygame.KEYDOWN:
+                        if event.key in (pygame.K_q, pygame.K_ESCAPE):
+                            rospy.loginfo("Exiting control_node.")
+                            self.running = False
+                        else:
+                            for key_code, command in self.key_bindings:
+                                if event.key == key_code:
+                                    active_commands.add(command)
+
+                if not self.running:
                     break
-        except KeyboardInterrupt:
-            rospy.loginfo("Exiting control_node.")
+
+                keys = pygame.key.get_pressed()
+                for key_code, command in self.key_bindings:
+                    if keys[key_code]:
+                        active_commands.add(command)
+
+                for command in active_commands:
+                    self.publish_command(command)
+                    if command not in self.previous_commands:
+                        rospy.loginfo("Published movement command: %s", command)
+
+                if active_commands != self.previous_commands:
+                    self.draw_ui(active_commands)
+                    self.previous_commands = active_commands
+
+                # 100 Hz guarantees smooth 60 FPS movement in game_node with zero repeat delay
+                self.clock.tick(100)
         finally:
-            if self.terminal_settings is not None:
-                termios.tcsetattr(
-                    self.stdin_fd, termios.TCSADRAIN, self.terminal_settings
-                )
+            pygame.quit()
 
 
 def main():
@@ -104,7 +148,7 @@ def main():
         node = ControlNode()
         node.run()
     except rospy.ROSInterruptException:
-        pass
+        pygame.quit()
 
 
 if __name__ == "__main__":

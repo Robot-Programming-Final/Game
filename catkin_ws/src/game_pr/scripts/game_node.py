@@ -16,6 +16,8 @@ import pygame
 import rospy
 from custom_msgs.msg import game_user_msg
 from std_msgs.msg import Int64, String
+from custom_msgs.srv import GetUserScore, GetUserScoreResponse
+from custom_msgs.srv import SetGameDifficulty, SetGameDifficultyResponse
 
 
 class GameNode:
@@ -39,6 +41,14 @@ class GameNode:
             Int64,
             queue_size=5,
         )
+
+        # --- Services ---
+        self.score_service = rospy.Service('/user_score', GetUserScore, self.handle_get_user_score)
+        self.difficulty_service = rospy.Service('/difficulty', SetGameDifficulty, self.handle_set_difficulty)
+        # --- Parameters ---
+        self.user_name_param = rospy.get_param('~user_name', 'Player')
+        self.color_param = rospy.get_param('~change_player_color', 2)
+        self.screen_param = rospy.get_param('~screen_param', 'phase1')
 
         # --- Player Information State ---
         self.name = ""
@@ -67,12 +77,19 @@ class GameNode:
         self.red = (220, 60, 60)
         self.yellow = (255, 220, 100)
         self.cyan = (100, 220, 220)
+        if self.color_param == 1:
+            self.player_color = self.red
+        elif self.color_param == 3:
+            self.player_color = (50, 100, 255)
+        else:
+            self.player_color = self.purple
 
         # --- Player Object State ---
         self.player_size = 50
         self.player_x = self.width // 2
         self.player_y = self.height - self.player_size - 10
         self.player_speed = 25
+        self.difficulty = "medium"
 
         # --- Enemy Object State ---
         self.enemy_size = 50
@@ -144,7 +161,7 @@ class GameNode:
         center = (x + size // 2, y + size // 2)
         radius = size // 2
         pygame.draw.circle(self.screen, (60, 20, 100), center, radius + 4)
-        pygame.draw.circle(self.screen, self.purple, center, radius)
+        pygame.draw.circle(self.screen, self.player_color, center, radius)
         pygame.draw.circle(self.screen, self.purple_dark, center, radius, 3)
         pygame.draw.circle(self.screen, self.white, (center[0] - 8, center[1] - 5), 4)
         pygame.draw.circle(self.screen, self.white, (center[0] + 8, center[1] - 5), 4)
@@ -181,6 +198,7 @@ class GameNode:
     def welcome(self):
         
         rospy.loginfo("Phase 1 - Welcome.")
+        rospy.set_param('~screen_param', 'phase1')
         welcome_done = False
         self.pending_command = None
 
@@ -233,6 +251,7 @@ class GameNode:
     def game(self):
 
         rospy.loginfo("Phase 2 - Game.")
+        rospy.set_param('~screen_param', 'phase2')
         self.game_over = False
         self.pending_command = None
 
@@ -282,6 +301,7 @@ class GameNode:
     def final(self):
         
         rospy.loginfo("Phase 3 - Final.")
+        rospy.set_param('~screen_param', 'phase3')
         self.final_score = int(self.score)
 
         score_msg = Int64()
@@ -323,6 +343,31 @@ class GameNode:
 
             pygame.display.flip()
             self.clock.tick(60)
+
+        # --- Service Callbacks ---
+
+    def handle_get_user_score(self, req):
+        rospy.loginfo("Service /user_score called for user: %s", req.username)
+        return GetUserScoreResponse(self.score)
+
+    def handle_set_difficulty(self, req):
+        rospy.loginfo("Service /difficulty called with: %s", req.change_difficulty)
+        difficulty = req.change_difficulty.lower()
+
+        if difficulty == "easy":
+            self.enemy_speed = 3.0
+            self.difficulty = "easy"
+            return SetGameDifficultyResponse(True)
+        elif difficulty == "medium":
+            self.enemy_speed = 5.0
+            self.difficulty = "medium"
+            return SetGameDifficultyResponse(True)
+        elif difficulty == "hard":
+            self.enemy_speed = 8.0
+            self.difficulty = "hard"
+            return SetGameDifficultyResponse(True)
+        else:
+            return SetGameDifficultyResponse(False)
 
     def run(self):
         self.welcome()

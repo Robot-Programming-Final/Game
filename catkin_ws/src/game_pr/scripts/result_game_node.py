@@ -11,7 +11,7 @@ Responsibilities:
 import rospy
 from custom_msgs.msg import game_user_msg
 from std_msgs.msg import Int64
-
+from custom_msgs.srv import GetUserScore, GetUserScoreRequest
 
 class ResultGameNode:
 
@@ -28,6 +28,9 @@ class ResultGameNode:
             Int64,
             self.result_callback,
         )
+        # --- Service Client ---
+        rospy.wait_for_service('/user_score')
+        self.score_client = rospy.ServiceProxy('/user_score', GetUserScore)
 
         self.name = ""
         self.username = ""
@@ -57,11 +60,18 @@ class ResultGameNode:
     def result_callback(self, msg):
         self.final_score = msg.data
         self.score_received = True
+        rospy.loginfo("Received final score: %d", self.final_score)
 
-        rospy.loginfo(
-            "Received final score on /result_information: %d",
-            self.final_score,
-        )
+        if self.user_info_received:
+            try:
+                req = GetUserScoreRequest()
+                req.username = self.username
+                
+                response = self.score_client(req)
+                
+                rospy.loginfo("Service returned score for user '%s': %d", self.username, response.score)
+            except rospy.ServiceException as e:
+                rospy.logerr("Service call failed: %s", e)
 
         self.display_final_result()
 

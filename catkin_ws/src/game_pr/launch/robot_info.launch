@@ -1,0 +1,13 @@
+<launch>
+    <node pkg="game_pr" type="game_node.py" name="game_node" output="screen">
+        <param name="user_name" value="Player" />
+        <param name="change_player_color" value="2" />
+        <param name="screen_param" value="phase1" />
+    </node>
+
+    <node pkg="game_pr" type="info_user_node.py" name="info_user_node" output="screen" />
+
+    <node pkg="game_pr" type="control_node.py" name="control_node" output="screen" />
+
+    <node pkg="game_pr" type="result_game_node.py" name="result_game_node" output="screen" />
+</launch>

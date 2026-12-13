@@ -6,8 +6,8 @@
     <node pkg="game_pr" type="result_game_node.py" name="result_game_node" output="screen" />
 
     <!-- Info User Node (Interactive terminal for entering name, username, and age) -->
-    <node pkg="game_pr" type="info_user_node.py" name="info_user_node" output="screen" launch-prefix="xterm -e" />
+    <node pkg="game_pr" type="info_user_node.py" name="info_user_node" output="screen" />
 
     <!-- Control Node (Interactive terminal for arrow-key movement commands) -->
-    <node pkg="game_pr" type="control_node.py" name="control_node" output="screen" launch-prefix="xterm -e" />
+    <node pkg="game_pr" type="control_node.py" name="control_node" output="screen" />
 </launch>
